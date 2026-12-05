@@ -1,0 +1,14 @@
+biblioteca/
+.superpowers/
+**/.env
+**/.dev.vars
+**/node_modules/
+**/.wrangler/
+*.jks
+*.keystore
+*.log
+*.apk
+*.aab
+*.mp3
+**/.env.*
+**/.dev.vars.*
