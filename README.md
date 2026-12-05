@@ -1,10 +1,10 @@
 # Astral music
 
-[Baixar o APK para Android](https://github.com/Anton10xp/Astral-music/releases/download/v0.1.0/astral-music.apk)
+[Baixar o APK para Android](https://github.com/Anton10xp/Astral-music/releases/download/v0.2.0/astral-music.apk)
 
 No celular com Android 7.0 ou posterior, baixe o APK, abra o arquivo e toque em **Instalar**. Se o Android pedir, permita a instalação pelo navegador ou gerenciador de arquivos que abriu o APK.
 
-O app abre sem cadastro. Para ouvir músicas, toque no ícone da nuvem e informe o endereço HTTPS e o código de acesso de uma biblioteca configurada. O APK de teste não inclui músicas.
+Para experimentar, abra o app e toque em **Testar sem conta**. A demonstração tem duas faixas instrumentais geradas no celular e funciona em modo avião. Ela faz zero requisições à Cloudflare e guarda suas playlists de teste separadamente. Para conectar uma biblioteca própria, use o ícone da nuvem.
 
 Astral music é um app Android para ouvir minha biblioteca pessoal de músicas. Dá para buscar faixas, criar playlists com capas escolhidas no celular e baixar músicas para ouvir sem internet. O player tem controles na barra inferior e continua tocando com a tela bloqueada.
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'connection.dart';
+import 'demo_library.dart';
 import 'downloads.dart';
 import 'forms.dart';
 import 'library.dart';
@@ -29,7 +30,9 @@ class _MusicHomeState extends State<MusicHome> {
   MusicHandler get audio => widget.handler;
   late Connection? connection = widget.initialConnection;
   final query = TextEditingController();
-  int tab = 0;
+  late int tab = isDemo ? 1 : 0;
+  bool openingDemo = false;
+  bool get isDemo => lib is DemoLibrary;
   Playlist? adding;
   String? syncError;
   @override
@@ -78,6 +81,33 @@ class _MusicHomeState extends State<MusicHome> {
       }, bottomBar: miniPlayer()),
     ),
   );
+
+  Future<void> openDemo() async {
+    if (openingDemo) return;
+    setState(() => openingDemo = true);
+    try {
+      final demo = await DemoLibrary.open(lib.directory);
+      if (audio.playbackState.value.playing) await audio.pause();
+      if (!mounted) return;
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MusicHome(
+            demo,
+            Downloads(demo, freeBytes: widget.downloads.freeBytes),
+            audio,
+            null,
+          ),
+        ),
+      );
+      await audio.finishDemo();
+    } catch (_) {
+      tell('Não foi possível abrir a demonstração.');
+    } finally {
+      if (mounted) setState(() => openingDemo = false);
+    }
+  }
+
   void tell(String message) {
     if (mounted) {
       ScaffoldMessenger.of(context)
@@ -88,7 +118,12 @@ class _MusicHomeState extends State<MusicHome> {
 
   Future<void> play(List<Track> queue, Track t) async {
     try {
-      await audio.select(queue, t, connection);
+      final library = lib;
+      if (library is DemoLibrary) {
+        await audio.selectDemo(queue, t, library);
+      } else {
+        await audio.select(queue, t, connection);
+      }
     } catch (_) {
       tell(
         'Não foi possível tocar ${t.title}. Confira a conexão ou a cópia baixada.',
@@ -98,12 +133,20 @@ class _MusicHomeState extends State<MusicHome> {
 
   Future<void> download(Track t) async {
     final c = connection;
-    if (c == null) {
+    if (!isDemo && c == null) {
       connect();
       return;
     }
     try {
-      await widget.downloads.download(t, c.audio(t), c.token);
+      if (isDemo) {
+        final file = await lib.playableFile(t);
+        if (file == null) {
+          throw Exception('Faixa de demonstração indisponível.');
+        }
+        await widget.downloads.saveLocal(t, file);
+      } else {
+        await widget.downloads.download(t, c!.audio(t), c.token);
+      }
       tell('${t.title} está em Músicas baixadas.');
     } catch (e) {
       tell(e.toString().replaceFirst('Exception: ', ''));
@@ -178,7 +221,8 @@ class _MusicHomeState extends State<MusicHome> {
   Widget miniPlayer({bool bottomInset = true}) => StreamBuilder<MediaItem?>(
     stream: audio.mediaItem,
     initialData: audio.mediaItem.value,
-    builder: (_, snap) => snap.data == null
+    builder: (_, snap) =>
+        snap.data == null || (snap.data!.extras?['demo'] == true) != isDemo
         ? const SizedBox.shrink()
         : SafeArea(
             top: false,
@@ -464,18 +508,25 @@ class _MusicHomeState extends State<MusicHome> {
     listenable: Listenable.merge([lib, widget.downloads]),
     builder: (_, _) => AstralScaffold(
       appBar: AppBar(
-        leading: const Padding(
-          padding: EdgeInsets.only(left: 12),
-          child: AstralMark(),
-        ),
+        leading: isDemo
+            ? const BackButton()
+            : const Padding(
+                padding: EdgeInsets.only(left: 12),
+                child: AstralMark(),
+              ),
         titleSpacing: 8,
-        title: Text(['Início', 'Busca', 'Minha biblioteca'][tab]),
+        title: Text(
+          isDemo
+              ? 'Demonstração offline'
+              : ['Início', 'Busca', 'Minha biblioteca'][tab],
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Conectar biblioteca',
-            onPressed: connect,
-            icon: const Icon(Icons.cloud_outlined),
-          ),
+          if (!isDemo)
+            IconButton(
+              tooltip: 'Conectar biblioteca',
+              onPressed: connect,
+              icon: const Icon(Icons.cloud_outlined),
+            ),
         ],
       ),
       body: SafeArea(
@@ -486,7 +537,16 @@ class _MusicHomeState extends State<MusicHome> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              if (connection == null && tab != 2)
+              if (!isDemo && (tab == 0 || (connection == null && tab == 1)))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    onPressed: openingDemo ? null : openDemo,
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(openingDemo ? 'Abrindo…' : 'Testar sem conta'),
+                  ),
+                ),
+              if (!isDemo && connection == null && tab != 2)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(

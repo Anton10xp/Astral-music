@@ -54,6 +54,8 @@ class Library extends ChangeNotifier {
   Future<void> _pending = Future.value();
   File file(String name) => File('${directory.path}/$name');
   File audioFile(String id) => file('$id.mp3');
+  Future<File?> playableFile(Track track) async =>
+      await hasDownload(track) ? audioFile(track.id) : null;
   Future<void> load() async {
     await directory.create(recursive: true);
     final state = file('library.json');

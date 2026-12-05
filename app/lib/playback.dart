@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 import 'connection.dart';
+import 'demo_library.dart';
 import 'library.dart';
 
 class MusicHandler extends BaseAudioHandler with SeekHandler {
@@ -30,15 +31,21 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     });
   }
   String? _recorded;
+  DemoLibrary? _demoLibrary;
   void _item() {
     final current = player.sequenceState.currentSource?.tag;
     if (current is! MediaItem) return;
     mediaItem.add(current.copyWith(duration: player.duration));
+    final isDemo = current.extras?['demo'] == true;
+    final historyKey = '${isDemo ? 'demo' : 'personal'}:${current.id}';
     if (player.playing &&
         player.processingState == ProcessingState.ready &&
-        _recorded != current.id) {
-      _recorded = current.id;
-      unawaited(library.recordPlay(current.id));
+        _recorded != historyKey) {
+      _recorded = historyKey;
+      final activeLibrary = isDemo ? _demoLibrary : library;
+      if (activeLibrary != null) {
+        unawaited(activeLibrary.recordPlay(current.id));
+      }
     }
   }
 
@@ -73,22 +80,47 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     List<Track> tracks,
     Track selected,
     Connection? connection,
+  ) => _select(tracks, selected, library, connection);
+
+  Future<void> selectDemo(
+    List<Track> tracks,
+    Track selected,
+    DemoLibrary demo,
+  ) {
+    _demoLibrary = demo;
+    return _select(tracks, selected, demo, null);
+  }
+
+  Future<void> finishDemo() async {
+    _selection++;
+    if (mediaItem.value?.extras?['demo'] == true) {
+      await stop();
+      mediaItem.add(null);
+    }
+  }
+
+  Future<void> _select(
+    List<Track> tracks,
+    Track selected,
+    Library sourceLibrary,
+    Connection? connection,
   ) async {
     final ticket = ++_selection;
     final sources = <AudioSource>[];
     final items = <MediaItem>[];
     for (final track in tracks) {
-      final local = await library.hasDownload(track);
-      if (!local && connection == null) continue;
+      final local = await sourceLibrary.playableFile(track);
+      if (local == null && connection == null) continue;
       final item = MediaItem(
         id: track.id,
         title: track.title,
         artist: track.artist.isEmpty ? null : track.artist,
+        extras: sourceLibrary is DemoLibrary ? {'demo': true} : null,
       );
       items.add(item);
       sources.add(
-        local
-            ? AudioSource.file(library.audioFile(track.id).path, tag: item)
+        local != null
+            ? AudioSource.file(local.path, tag: item)
             : AudioSource.uri(
                 connection!.audio(track),
                 tag: item,

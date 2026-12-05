@@ -9,10 +9,16 @@ class Downloads extends ChangeNotifier {
   Downloads(this.library, {required this.freeBytes});
   final _active = <String, Future<void>>{};
   bool busy(String id) => _active.containsKey(id);
-  Future<void> download(Track track, Uri uri, String token) {
+  Future<void> download(Track track, Uri uri, String token) =>
+      _start(track, () => _fetch(track, uri, token));
+
+  Future<void> saveLocal(Track track, File source) =>
+      _start(track, () => _save(track, source.openRead()));
+
+  Future<void> _start(Track track, Future<void> Function() transfer) {
     final existing = _active[track.id];
     if (existing != null) return existing;
-    final future = _fetch(track, uri, token).whenComplete(() {
+    final future = _prepare(track, transfer).whenComplete(() {
       _active.remove(track.id);
       notifyListeners();
     });
@@ -21,15 +27,17 @@ class Downloads extends ChangeNotifier {
     return future;
   }
 
-  Future<void> _fetch(Track track, Uri uri, String token) async {
+  Future<void> _prepare(Track track, Future<void> Function() transfer) async {
     if (await library.hasDownload(track)) return library.refreshDownloads();
     if (await freeBytes() < track.size + 1024 * 1024) {
       throw Exception('Espaço insuficiente para baixar a música.');
     }
+    await transfer();
+  }
+
+  Future<void> _fetch(Track track, Uri uri, String token) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
-    final target = library.audioFile(track.id);
-    final temp = File('${target.path}.part');
     try {
       final request = await client.getUrl(uri);
       request.followRedirects = false;
@@ -40,12 +48,20 @@ class Downloads extends ChangeNotifier {
       if (response.statusCode != 200) {
         throw Exception('Falha no download (HTTP ${response.statusCode}).');
       }
+      await _save(track, response.timeout(const Duration(seconds: 30)));
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _save(Track track, Stream<List<int>> bytes) async {
+    final target = library.audioFile(track.id);
+    final temp = File('${target.path}.part');
+    try {
       var count = 0;
       final out = await temp.open(mode: FileMode.write);
       try {
-        await for (final chunk in response.timeout(
-          const Duration(seconds: 30),
-        )) {
+        await for (final chunk in bytes) {
           count += chunk.length;
           if (count > track.size) {
             throw Exception('Tamanho diferente do catálogo.');
@@ -60,7 +76,6 @@ class Downloads extends ChangeNotifier {
       await temp.rename(target.path);
       await library.refreshDownloads();
     } finally {
-      client.close(force: true);
       if (await temp.exists()) await temp.delete();
     }
   }
